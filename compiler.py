@@ -1,8 +1,5 @@
-import sys
-import json
 import re
 import os
-import struct
 
 # Part 1: C语言编译器
 class SimpleCompiler:
