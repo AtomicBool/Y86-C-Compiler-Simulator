@@ -1,5 +1,7 @@
 *.asm
 *.img
 *.raw
+!*_test.asm
+*.bin
 
 manual.py

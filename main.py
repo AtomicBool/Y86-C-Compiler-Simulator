@@ -8,19 +8,18 @@ with open("./program.c", "r", encoding="utf-8") as f:
     s = f.read().strip()
 
 # 如果是False即编译手写的asm不更新asm
-compile_asm = True
+from_C = True
 
 # 确保 output 目录存在
 os.makedirs("output", exist_ok=True)
 
 # 编译 C -> ASM
-if compile_asm:
+if from_C:
     c = SimpleCompiler()
     asm = c.compile(s)
 
     with open("./output/output.asm", "w", encoding="utf-8") as f:
         f.write("\n".join(asm))
-
 # 直接打开asm
 else:
     with open("./output/output.asm", "r", encoding="utf-8") as f:
