@@ -1,0 +1,178 @@
+irmovq $0x4000, %rsp
+irmovq $0x4000, %rbp
+irmovq $0, %r14
+call main
+halt
+
+# Function fib
+fib:
+pushl %ebp
+rrmovl %esp, %ebp
+mrmovl 8(%ebp), %eax
+pushl %eax
+irmovl $0, %eax
+popl %ecx
+subl %eax, %ecx
+jne L1
+irmovl $0, %eax
+rrmovl %ebp, %esp
+popl %ebp
+ret
+jmp L2
+L1:
+L2:
+mrmovl 8(%ebp), %eax
+pushl %eax
+irmovl $1, %eax
+popl %ecx
+subl %eax, %ecx
+jne L3
+irmovl $1, %eax
+rrmovl %ebp, %esp
+popl %ebp
+ret
+jmp L4
+L3:
+L4:
+mrmovl 8(%ebp), %eax
+pushl %eax
+irmovl $1, %eax
+rrmovl %eax, %ebx
+popl %eax
+subl %ebx, %eax
+pushl %eax
+call fib
+irmovl $8, %ecx
+addl %ecx, %esp
+pushl %eax
+mrmovl 8(%ebp), %eax
+pushl %eax
+irmovl $2, %eax
+rrmovl %eax, %ebx
+popl %eax
+subl %ebx, %eax
+pushl %eax
+call fib
+irmovl $8, %ecx
+addl %ecx, %esp
+rrmovl %eax, %ebx
+popl %eax
+addl %ebx, %eax
+rrmovl %ebp, %esp
+popl %ebp
+ret
+rrmovl %ebp, %esp
+popl %ebp
+ret
+
+# Function main
+main:
+pushl %ebp
+rrmovl %esp, %ebp
+irmovl $4, %rcx
+subl %ecx, %esp
+irmovl $10, %eax
+rmmovl %eax, -4(%ebp)
+irmovl $4, %rcx
+subl %ecx, %esp
+irmovl $20, %eax
+rmmovl %eax, -8(%ebp)
+irmovl $4, %rcx
+subl %ecx, %esp
+mrmovl -4(%ebp), %eax
+pushl %eax
+mrmovl -8(%ebp), %eax
+pushl %eax
+irmovl $2, %eax
+rrmov; %eax, %ebx
+popl %eax
+mull %ebx, %eax
+rrmovl %eax, %ebx
+popl %eax
+addl %ebx, %eax
+rmmovl %eax, -12(%ebp)
+mrmovl -12(%ebp), %eax
+pushl %eax
+irmovl $40, %eax
+popl %ecx
+subl %eax, %ecx
+jle L5
+irmovl $1, %eax
+rmmovl %eax, -12(%ebp)
+jmp L6
+L5:
+irmovl $2, %eax
+rmmovl %eax, -12(%ebp)
+L6:
+mrmovl -4(%ebp), %eax
+pushl %eax
+irmovl $20, %eax
+popl %ecx
+subl %eax, %ecx
+jne L7
+irmovl $3, %eax
+rmmovl %eax, -12(%ebp)
+jmp L8
+L7:
+irmovl $4, %eax
+rmmovl %eax, -12(%ebp)
+L8:
+irmovl $4, %rcx
+subl %ecx, %esp
+irmovl $0, %eax
+rmmovl %eax, -16(%ebp)
+L9:
+mrmovl -16(%ebp), %eax
+pushl %eax
+irmovl $3, %eax
+popl %ecx
+subl %eax, %ecx
+jge L10
+mrmovl -16(%ebp), %eax
+pushl %eax
+irmovl $1, %eax
+rrmovl %eax, %ebx
+popl %eax
+addl %ebx, %eax
+rmmovl %eax, -16(%ebp)
+jmp L9
+L10:
+irmovl $4, %rcx
+subl %ecx, %esp
+irmovl $5, %eax
+rmmovl %eax, -20(%ebp)
+L11:
+mrmovl -20(%ebp), %eax
+pushl %eax
+irmovl $3, %eax
+popl %ecx
+subl %eax, %ecx
+jl L12
+mrmovl -20(%ebp), %eax
+pushl %eax
+irmovl $1, %eax
+rrmovl %eax, %ebx
+popl %eax
+subl %ebx, %eax
+rmmovl %eax, -20(%ebp)
+jmp L11
+L12:
+irmovl $4, %rcx
+subl %ecx, %esp
+irmovl $6, %eax
+rmmovl %eax, -24(%ebp)
+irmovl $4, %rcx
+subl %ecx, %esp
+mrmovl -24(%ebp), %eax
+pushl %eax
+call fib
+irmovl $8, %ecx
+addl %ecx, %esp
+rmmovl %eax, -28(%ebp)
+irmovl $0, %eax
+rrmovl %ebp, %esp
+popl %ebp
+ret
+rrmovl %ebp, %esp
+popl %ebp
+ret

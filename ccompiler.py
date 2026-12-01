@@ -9,9 +9,9 @@ class SimpleCompiler:
     def __init__(self):
         self.tokens = []
         self.pos = 0
-        self.globals = {}       # 全局变量 {name: addr}
-        self.functions = {}     # 函数表 {name: label}
-        self.locals = {}        # 当前函数局部变量 {name: offset_from_rbp}
+        self.globals = {}       # variables {name: addr}
+        self.functions = {}     # function table {name: label}
+        self.locals = {}        # local variables {name: offset_from_rbp}
         self.current_func = None 
         self.local_offset = 0   
         self.label_counter = 0
@@ -21,19 +21,17 @@ class SimpleCompiler:
     def error(self, msg):
         raise SyntaxError(f"Compiler Error [Pos {self.pos}]: {msg}")
 
-    # 词法分析 
+    # Lexical
     def tokenize(self, code):
+        """create separate regex first, then give a type with ?P<Group Name> """
         token_spec = [
             ('COMMENT', r'//.*'),
-            ('STRING',  r'"[^"]*"'),
-            ('CHAR',    r"'[^']'"),
-            ('FLOAT',   r'\d+\.\d+'),
-            ('KEYWORD', r'\b(int|float|char|void|if|else|return|while|for|printf|short|long|double)\b'),
-            ('ID',      r'[a-zA-Z_]\w*'),
+            ('KEYWORD', r'\b(int|void|if|else|return|while|for)\b'),
+            ('ID',      r'[a-zA-Z_]\w*'), # must start with letter so we dont read it as a constant
             ('NUM',     r'\d+'),
             ('OP',      r'==|!=|<=|>=|[+\-*/=><]'),
             ('PUNCT',   r'[,{}();\[\]]'), 
-            ('SKIP',    r'[ \t\n]+'),
+            ('SKIP',    r'[ \t\n]+'), # space, tab, line break
         ]
         tok_regex = '|'.join('(?P<%s>%s)' % pair for pair in token_spec)
         for mo in re.finditer(tok_regex, code):
@@ -41,7 +39,7 @@ class SimpleCompiler:
             value = mo.group()
             if kind == 'SKIP' or kind == 'COMMENT': continue
             self.tokens.append((kind, value))
-        self.tokens.append(('EOF', 'EOF'))
+        self.tokens.append(('EOF', 'EOF')) # End of File
 
     def peek(self, offset=0): 
         if self.pos + offset >= len(self.tokens): return ('EOF', 'EOF')
@@ -59,25 +57,11 @@ class SimpleCompiler:
     def emit(self, line): self.asm_lines.append(line)
     def new_label(self): self.label_counter += 1; return f"L{self.label_counter}"
 
-    # 处理 "long int", "short", "double", "long double" 等组合
+    # 原代码中的多类型移除掉了
     def parse_type_specifier(self):
-        type_keywords = ['int', 'float', 'char', 'void', 'short', 'long', 'double']
-        if self.peek()[0] != 'KEYWORD' or self.peek()[1] not in type_keywords:
-            return None
-        
-        # 贪婪匹配所有连续的类型关键字
-        raw_type = []
-        while self.peek()[0] == 'KEYWORD' and self.peek()[1] in type_keywords:
-            raw_type.append(self.consume('KEYWORD')[1])
-        
-        full_type = " ".join(raw_type)
-        
-        # 映射到内部类型 (int, float, char, void)
-        if 'void' in full_type: return 'void'
-        if 'double' in full_type: return 'float'  # Y86 sim float IS double (64-bit)
-        if 'float' in full_type: return 'float'
-        if 'char' in full_type: return 'char'     # char 保持用于 printf %c
-        return 'int'  # short, long, long int, int -> 全部映射为 64-bit int
+        if self.peek()[0] == 'KEYWORD' and self.peek()[1] in ['int', 'void']:
+            return self.consume('KEYWORD')[1]
+        return None
 
     # 语法分析
     def parse_program(self):
@@ -99,9 +83,12 @@ class SimpleCompiler:
             tk1 = self.peek(0) # ID
             tk2 = self.peek(1) # ( or = or ;
             
-            # 回溯位置，因为 parse_function/parse_global_decl 会自己调 parse_type_specifier
+            # 回溯位置，因为 parse_function/parse_global_decl 会自己
+            # 重新调 parse_type_specifier
             self.pos = saved_pos
-            
+
+            # 复用没回溯之前的两个token
+            # 如果是 [类型 ID 左括号] 是函数, 否则[类型 ID ;或者=]是变量定义
             if tk1[0] == 'ID' and tk2[1] == '(':
                 self.parse_function()
             else:
@@ -113,23 +100,31 @@ class SimpleCompiler:
             name = self.consume('ID')[1]
             is_array = False
             array_size = 1
+
+            # 如果是数组
             if self.peek()[1] == '[':
                 self.consume('PUNCT', '[')
                 array_size = int(self.consume('NUM')[1])
                 self.consume('PUNCT', ']')
                 is_array = True
-            
+
+            # 加入到全局变量表/更新
             self.globals[name] = {
                 'addr': self.data_start,
                 'type': var_type,
                 'is_array': is_array
             }
+
+            # 直接赋值
             if not is_array and self.peek()[1] == '=':
                 self.consume('OP', '=')
                 self.consume('NUM') # 简化全局初始化
-            
-            self.data_start += 8 * array_size
+
+            # 继续读取数组
+            self.data_start += 4 * array_size
             if self.peek()[1] == ',': self.consume(); continue
+            
+            # Break
             else: break
         self.consume('PUNCT', ';')
 
@@ -144,9 +139,10 @@ class SimpleCompiler:
         self.functions[func_name] = func_label
         self.emit(f"\n# Function {func_name}")
         self.emit(f"{func_label}:")
-        
-        self.emit("pushq %rbp")
-        self.emit("rrmovq %rsp, %rbp")
+
+        # 开始序列
+        self.emit("pushl %ebp")
+        self.emit("rrmovl %esp, %ebp")
         
         self.consume('PUNCT', '(')
         params = []
@@ -158,10 +154,12 @@ class SimpleCompiler:
                 if self.peek()[1] == ',': self.consume()
                 else: break
         self.consume('PUNCT', ')')
-        
+
+        # 局部EBP + 4B 旧的EBP + 4B return address,
+        # 栈读低地址当索引
         for i, p in enumerate(params):
             self.locals[p['name']] = {
-                'offset': 16 + i * 8,
+                'offset': 8 + i * 4,
                 'type': p['type'],
                 'is_param': True,
                 'is_array': False
@@ -171,9 +169,13 @@ class SimpleCompiler:
         while self.peek()[1] != '}':
             self.parse_statement()
         self.consume('PUNCT', '}')
-        
-        self.emit(f"rrmovq %rbp, %rsp")
-        self.emit(f"popq %rbp")
+
+        # 退出序列
+        # esp = ebp 取回ebp当esp
+        # pop 旧的ebp, 同时esp+4 下一段栈空间
+        # ret 返回
+        self.emit(f"rrmovl %ebp, %esp")
+        self.emit(f"popl %ebp")
         self.emit(f"ret")
         self.current_func = None
 
@@ -190,13 +192,12 @@ class SimpleCompiler:
         if tk[1] == 'if': self.parse_if()
         elif tk[1] == 'while': self.parse_while()
         elif tk[1] == 'for': self.parse_for()
-        elif tk[1] == 'printf': self.parse_printf()
         elif tk[1] == 'return':
             self.consume('KEYWORD', 'return')
             if self.peek()[1] != ';': self.parse_expr()
             self.consume('PUNCT', ';')
-            self.emit(f"rrmovq %rbp, %rsp")
-            self.emit(f"popq %rbp")
+            self.emit(f"rrmovl %ebp, %esp")
+            self.emit(f"popl %ebp")
             self.emit(f"ret")
         elif tk[0] == 'ID': 
             if self.peek(1)[1] == '(':
@@ -218,21 +219,21 @@ class SimpleCompiler:
                 self.consume('PUNCT', ']')
                 is_array = True
             
-            self.local_offset -= (8 * array_size)
+            self.local_offset -= (4 * array_size)
             self.locals[name] = {
                 'offset': self.local_offset,
                 'type': var_type,
                 'is_array': is_array,
                 'is_param': False
             }
-            self.emit(f"irmovq ${8 * array_size}, %rcx")
-            self.emit(f"subq %rcx, %rsp")
+            self.emit(f"irmovl ${4 * array_size}, %rcx")
+            self.emit(f"subl %ecx, %esp")
 
             if not is_array and self.peek()[1] == '=':
                 self.consume('OP', '=')
                 self.parse_expr()
                 off = self.locals[name]['offset']
-                self.emit(f"rmmovq %rax, {off}(%rbp)")
+                self.emit(f"rmmovl %eax, {off}(%ebp)")
             
             if self.peek()[1] == ',': self.consume(); continue
             else: break
@@ -260,42 +261,41 @@ class SimpleCompiler:
             self.consume('PUNCT', '[')
             self.parse_expr() 
             self.consume('PUNCT', ']')
-            self.emit("irmovq $8, %rcx")
-            self.emit("mulq %rcx, %rax") 
+            self.emit("irmovl $4, %ecx")
+            self.emit("mull %ecx, %eax") 
             
             if mode == 'global':
                 addr = var_info['addr']
-                self.emit(f"irmovq ${addr}, %rcx")
-                self.emit(f"addq %rcx, %rax") 
+                self.emit(f"irmovl ${addr}, %ecx")
+                self.emit(f"addl %ecx, %eax") 
             else:
                 off = var_info['offset']
-                self.emit(f"rrmovq %rbp, %rcx")
-                self.emit(f"irmovq ${off}, %rdx")
-                self.emit(f"addq %rdx, %rcx") 
-                self.emit(f"addq %rcx, %rax") 
+                self.emit(f"rrmovl %ebp, %ecx")
+                self.emit(f"irmovl ${off}, %edx")
+                self.emit(f"addl %edx, %ecx") 
+                self.emit(f"addl %ecx, %eax") 
             
-            self.emit("pushq %rax") 
+            self.emit("pushl %eax") 
             self.consume('OP', '=')
             self.parse_expr()
-            self.emit("popq %rbx")  
-            self.emit("rmmovq %rax, 0(%rbx)")
+            self.emit("popl %ebx")  
+            self.emit("rmmovl %eax, 0(%ebx)")
         else:
             self.consume('OP', '=')
             self.parse_expr()
             if mode == 'global':
-                self.emit(f"rmmovq %rax, {var_info['addr']}(%r14)")
+                self.emit(f"rmmovl %eax, {var_info['addr']}(%r14)")
             else:
-                self.emit(f"rmmovq %rax, {var_info['offset']}(%rbp)")
+                self.emit(f"rmmovl %eax, {var_info['offset']}(%ebp)")
 
     def parse_condition(self, label_false):
         type_lhs = self.parse_expr()
-        self.emit("pushq %rax")     
+        self.emit("pushl %eax")     
         op = self.consume('OP')[1]
         type_rhs = self.parse_expr() 
-        self.emit("popq %rcx")      
+        self.emit("popl %ecx")      
         
-        if type_lhs == 'float' or type_rhs == 'float': self.emit("fsubq %rax, %rcx")
-        else: self.emit("subq %rax, %rcx") 
+        self.emit("subl %eax, %ecx") 
              
         if op == '>':   self.emit(f"jle {label_false}")
         elif op == '<': self.emit(f"jge {label_false}")
@@ -410,38 +410,28 @@ class SimpleCompiler:
         type_lhs = self.parse_term()
         while self.peek()[1] in ['+', '-']:
             op = self.consume('OP')[1]
-            self.emit("pushq %rax") 
+            self.emit("pushl %eax") 
             type_rhs = self.parse_term()
-            self.emit("rrmovq %rax, %rbx") 
-            self.emit("popq %rax")  
+            self.emit("rrmovl %eax, %ebx") 
+            self.emit("popl %eax")  
             
-            if type_lhs == 'float' or type_rhs == 'float':
-                if op == '+': self.emit("faddq %rbx, %rax")
-                elif op == '-': self.emit("fsubq %rbx, %rax")
-                type_lhs = 'float'
-            else:
-                if op == '+': self.emit("addq %rbx, %rax")
-                elif op == '-': self.emit("subq %rbx, %rax")
-                type_lhs = 'int'
+            if op == '+': self.emit("addl %ebx, %eax")
+            elif op == '-': self.emit("subl %ebx, %eax")
+            type_lhs = 'int'
         return type_lhs
 
     def parse_term(self):
         type_lhs = self.parse_factor()
         while self.peek()[1] in ['*', '/']:
             op = self.consume('OP')[1]
-            self.emit("pushq %rax")
+            self.emit("pushl %eax")
             type_rhs = self.parse_factor()
-            self.emit("rrmovq %rax, %rbx")
-            self.emit("popq %rax")
+            self.emit("rrmov; %eax, %ebx")
+            self.emit("popl %eax")
             
-            if type_lhs == 'float' or type_rhs == 'float':
-                if op == '*': self.emit("fmulq %rbx, %rax")
-                elif op == '/': self.emit("fdivq %rbx, %rax")
-                type_lhs = 'float'
-            else:
-                if op == '*': self.emit("mulq %rbx, %rax")
-                elif op == '/': self.emit("divq %rbx, %rax")
-                type_lhs = 'int'
+            if op == '*': self.emit("mull %ebx, %eax")
+            elif op == '/': self.emit("divl %ebx, %eax")
+            type_lhs = 'int'
         return type_lhs
 
     def parse_factor(self):
@@ -450,17 +440,9 @@ class SimpleCompiler:
         
         if tk[0] == 'ID' and self.peek(1)[1] == '(':
             return self.parse_func_call()
-            
         elif tk[0] == 'NUM':
             val = self.consume('NUM')[1]
-            self.emit(f"irmovq ${val}, %rax")
-        elif tk[0] == 'FLOAT':
-            val = self.consume('FLOAT')[1]
-            self.emit(f"irmovq ${val}, %rax")
-            ret_type = 'float'
-        elif tk[0] == 'CHAR':
-            val = self.consume('CHAR')[1][1]
-            self.emit(f"irmovq ${ord(val)}, %rax")
+            self.emit(f"irmovl ${val}, %eax")
         elif tk[0] == 'ID':
             name = self.consume('ID')[1]
             var_info = None
@@ -471,15 +453,15 @@ class SimpleCompiler:
                     self.consume('PUNCT', '[')
                     self.parse_expr()
                     self.consume('PUNCT', ']')
-                    self.emit("irmovq $8, %rcx")
-                    self.emit("mulq %rcx, %rax")
-                    self.emit(f"rrmovq %rbp, %rcx")
-                    self.emit(f"irmovq ${off}, %rdx")
-                    self.emit("addq %rdx, %rcx") 
-                    self.emit("addq %rcx, %rax") 
-                    self.emit("mrmovq 0(%rax), %rax")
+                    self.emit("irmovl $4, %ecx") # 数组访问, 改为4因为32bits
+                    self.emit("mull %ecx, %eax")
+                    self.emit(f"rrmovl %ebp, %ecx")
+                    self.emit(f"irmovl ${off}, %edx")
+                    self.emit("addl %edx, %ecx") 
+                    self.emit("addl %ecx, %eax") 
+                    self.emit("mrmovl 0(%eax), %eax")
                 else:
-                    self.emit(f"mrmovq {off}(%rbp), %rax")
+                    self.emit(f"mrmovl {off}(%ebp), %eax")
                 ret_type = var_info['type']
             elif name in self.globals:
                 var_info = self.globals[name]
@@ -488,13 +470,13 @@ class SimpleCompiler:
                     self.consume('PUNCT', '[')
                     self.parse_expr()
                     self.consume('PUNCT', ']')
-                    self.emit("irmovq $8, %rcx")
-                    self.emit("mulq %rcx, %rax")
-                    self.emit(f"irmovq ${addr}, %rcx")
-                    self.emit("addq %rcx, %rax")
-                    self.emit("mrmovq 0(%rax), %rax")
+                    self.emit("irmovl $4, %ecx")
+                    self.emit("mull %ecx, %eax")
+                    self.emit(f"irmovl ${addr}, %ecx")
+                    self.emit("addq %ecx, %eax")
+                    self.emit("mrmovl 0(%eax), %eax")
                 else:
-                    self.emit(f"mrmovq {addr}(%r14), %rax")
+                    self.emit(f"mrmovl {addr}(%r14), %eax")
                 ret_type = var_info['type']
             else:
                 self.error(f"Undefined variable {name}")
@@ -514,7 +496,7 @@ class SimpleCompiler:
             while True:
                 args.append(True) 
                 self.parse_expr() 
-                self.emit("pushq %rax") 
+                self.emit("pushl %eax") 
                 if self.peek()[1] == ',': self.consume()
                 else: break
         self.consume('PUNCT', ')')
@@ -524,8 +506,8 @@ class SimpleCompiler:
         self.emit(f"call {self.functions[name]}")
         
         if len(args) > 0:
-            self.emit(f"irmovq ${len(args) * 8}, %rcx")
-            self.emit(f"addq %rcx, %rsp")
+            self.emit(f"irmovl ${len(args) * 8}, %ecx")
+            self.emit(f"addl %ecx, %esp")
             
         return 'int' 
 
@@ -538,8 +520,8 @@ class SimpleCompiler:
 class Assembler:
     def __init__(self):
         self.labels = {}
-        self.regs = {'%rax':0, '%rcx':1, '%rdx':2, '%rbx':3, '%rsp':4, '%rbp':5, 
-                     '%rsi':6, '%rdi':7, '%r8':8, '%r9':9, '%r10':10, '%r11':11, 
+        self.regs = {'%eax':0, '%ecx':1, '%edx':2, '%ebx':3, '%esp':4, '%ebp':5, 
+                     '%esi':6, '%edi':7, '%r8':8, '%r9':9, '%r10':10, '%r11':11, 
                      '%r12':12, '%r13':13, '%r14':14}
     def assemble(self, lines):
         curr = 0; parsed = []
@@ -550,9 +532,9 @@ class Assembler:
             parts = line.replace(',', ' ').split()
             instr = parts[0]; size = 1
             if instr in ['halt','nop','ret']: size=1
-            elif instr in ['rrmovq','opq','addq','subq','andq','xorq','mulq','divq',
-                           'faddq','fsubq','fmulq','fdivq','pushq','popq']: size=2
-            elif instr in ['irmovq','rmmovq','mrmovq']: size=10
+            elif instr in ['rrmovl','opl','addl','subl','andl','xorl','mull','divl',
+                           'pushl','popl']: size=2
+            elif instr in ['irmovl','rmmovl','mrmovl']: size=10
             elif instr.startswith('j') or instr=='call': size=9
             parsed.append({'addr': curr, 'parts': parts, 'size': size}); curr += size
         yo = ""
@@ -561,8 +543,8 @@ class Assembler:
             if instr=='halt': h="00"
             elif instr=='nop': h="10"
             elif instr=='ret': h="90"
-            elif instr=='rrmovq': rA=self.regs[parts[1]]; rB=self.regs[parts[2]]; h=f"20{rA:x}{rB:x}"
-            elif instr=='irmovq': 
+            elif instr=='rrmovl': rA=self.regs[parts[1]]; rB=self.regs[parts[2]]; h=f"20{rA:x}{rB:x}"
+            elif instr=='irmovl': 
                 v_str=parts[1].replace('$','')
                 if '.' in v_str: val=struct.unpack('<Q', struct.pack('<d', float(v_str)))[0]
                 else: val=int(v_str,0)
@@ -715,21 +697,23 @@ class Y86Simulator:
     def get_out(self): return {"logs":self.output_log,"final_stdout":self.stdout,"formatted_output":self.formatted_output}
 
 def main():
-    s = sys.stdin.read().strip()
-    sim = Y86Simulator()
-    if any(k in s for k in ['int ','float ','double','short','long','char ','printf','if(','for(']) and not s.startswith("0x"):
+    with open("./program.c", "r", encoding="utf-8") as f:
+        s = f.read().strip()
+        # sim = Y86Simulator()
         try:
-            c = SimpleCompiler(); asm = c.compile(s)
+            c = SimpleCompiler()
+            asm = c.compile(s)
             if not os.path.exists('output'): os.makedirs('output')
             with open('output/output.ys','w') as f: f.write('\n'.join(asm))
-            a = Assembler(); yo = a.assemble(asm)
-            with open('output/output.yo','w') as f: f.write(yo)
-            sim.run(yo)
+            #a = Assembler();
+            #yo = a.assemble(asm)
+            #with open('output/output.yo','w') as f: f.write(yo)
+            #sim.run(yo)
         except Exception as e: print(json.dumps({"error":str(e)})); return
-    else: sim.run(s)
-    o = sim.get_out()
-    json.dump(o, sys.stdout, indent=2)
-    print("\n\nFinal_output：\n" + o['formatted_output'])
+        #else: sim.run(s)
+        #o = sim.get_out()
+        #json.dump(o, sys.stdout, indent=2)
+        #print("\n\nFinal_output：\n" + o['formatted_output'])
 
 if __name__ == "__main__":
     main()
