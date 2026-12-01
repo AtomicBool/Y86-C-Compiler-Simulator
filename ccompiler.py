@@ -9,9 +9,9 @@ class SimpleCompiler:
     def __init__(self):
         self.tokens = []
         self.pos = 0
-        self.globals = {}       # variables {name: addr}
-        self.functions = {}     # function table {name: label}
-        self.locals = {}        # local variables {name: offset_from_rbp}
+        self.globals = {}       # 变量 {name: addr}
+        self.functions = {}     # 函数表 {name: label}
+        self.locals = {}        # 局部变量表 {name: offset_from_rbp}
         self.current_func = None 
         self.local_offset = 0   
         self.label_counter = 0
@@ -65,12 +65,12 @@ class SimpleCompiler:
 
     # 语法分析
     def parse_program(self):
-        self.emit(f"irmovq $0x4000, %rsp")
-        self.emit(f"irmovq $0x4000, %rbp")
-        self.emit(f"irmovq $0, %r13")  # 全局变量的地址变量
+        self.emit(f"irmovl $0x4000, %esp")
+        self.emit(f"irmovl $0x4000, %ebp")
+        self.emit(f"irmovl $0, %r13")  # 全局变量的地址变量
         # 原本的活给了r13, r14是121那个y86机用来在终端打印的, 
         # 也初始化下
-        self.emit(f"irmovq $0, %r14")  
+        self.emit(f"irmovl $0, %r14")  
         self.emit("call main") 
         self.emit("halt")
 
@@ -229,7 +229,7 @@ class SimpleCompiler:
                 'is_array': is_array,
                 'is_param': False
             }
-            self.emit(f"irmovl ${4 * array_size}, %rcx")
+            self.emit(f"irmovl ${4 * array_size}, %ecx")
             self.emit(f"subl %ecx, %esp")
 
             if not is_array and self.peek()[1] == '=':
@@ -393,7 +393,7 @@ class SimpleCompiler:
             op = self.consume('OP')[1]
             self.emit("pushl %eax")
             type_rhs = self.parse_factor()
-            self.emit("rrmov; %eax, %ebx")
+            self.emit("rrmovl %eax, %ebx")
             self.emit("popl %eax")
             
             if op == '*': self.emit("mull %ebx, %eax")
@@ -493,16 +493,22 @@ class Assembler:
     def assemble(self, lines):
         curr = 0; parsed = []
         for line in lines:
-            line = line.strip()
+            # 把头和尾的空格删掉
+            line: str = line.strip()
+            # 跳过空行与注释
             if not line or line.startswith('#'): continue
+            # 如果是FLAG则把地址加入到labels表
             if line.endswith(':'): self.labels[line[:-1]] = curr; continue
+            # 参考test.ipynb #1
             parts = line.replace(',', ' ').split()
+
             instr = parts[0]; size = 1
             if instr in ['halt','nop','ret']: size=1
             elif instr in ['rrmovl','opl','addl','subl','andl','xorl','mull','divl',
                            'pushl','popl']: size=2
-            elif instr in ['irmovl','rmmovl','mrmovl']: size=10
-            elif instr.startswith('j') or instr=='call': size=9
+            elif instr in ['irmovl','rmmovl','mrmovl']: size=6
+            elif instr.startswith('j') or instr=='call': size=5
+            # 格式化为 (当前机器码地址-字节, 指令的参数(包括指令本身)，大小-字节)
             parsed.append({'addr': curr, 'parts': parts, 'size': size}); curr += size
         yo = ""
         for item in parsed:
@@ -513,17 +519,18 @@ class Assembler:
             elif instr=='rrmovl': rA=self.regs[parts[1]]; rB=self.regs[parts[2]]; h=f"20{rA:x}{rB:x}"
             elif instr=='irmovl': 
                 v_str=parts[1].replace('$','')
-                if '.' in v_str: val=struct.unpack('<Q', struct.pack('<d', float(v_str)))[0]
-                else: val=int(v_str,0)
-                rB=self.regs[parts[2]]; h=f"30f{rB:x}{val.to_bytes(8,'little').hex()}"
-            elif instr=='rmmovq': rA=self.regs[parts[1]]; m=re.match(r'(-?\d*)\((%r\w+)\)',parts[2]); d=int(m.group(1)) if m.group(1) else 0; rB=self.regs[m.group(2)]; h=f"40{rA:x}{rB:x}{d.to_bytes(8,'little',signed=True).hex()}"
-            elif instr=='mrmovq': m=re.match(r'(-?\d*)\((%r\w+)\)',parts[1]); d=int(m.group(1)) if m.group(1) else 0; rB=self.regs[m.group(2)]; rA=self.regs[parts[2]]; h=f"50{rA:x}{rB:x}{d.to_bytes(8,'little',signed=True).hex()}"
-            elif instr in ['addq','subq','andq','xorq','mulq','divq']: fns={'addq':0,'subq':1,'andq':2,'xorq':3,'mulq':4,'divq':5}; rA=self.regs[parts[1]]; rB=self.regs[parts[2]]; h=f"6{fns[instr]:x}{rA:x}{rB:x}"
-            elif instr in ['faddq','fsubq','fmulq','fdivq']: fns={'faddq':0,'fsubq':1,'fmulq':2,'fdivq':3}; rA=self.regs[parts[1]]; rB=self.regs[parts[2]]; h=f"c{fns[instr]:x}{rA:x}{rB:x}"
-            elif instr.startswith('j'): fns={'jmp':0,'jle':1,'jl':2,'je':3,'jne':4,'jge':5,'jg':6}; dst=self.labels.get(parts[1],0); h=f"7{fns.get(instr,0):x}{dst.to_bytes(8,'little').hex()}"
-            elif instr=='call': dst=self.labels.get(parts[1],0); h=f"80{dst.to_bytes(8,'little').hex()}"
-            elif instr=='pushq': rA=self.regs[parts[1]]; h=f"a0{rA:x}f"
-            elif instr=='popq': rA=self.regs[parts[1]]; h=f"b0{rA:x}f"
+                val=int(v_str,0)
+                rB=self.regs[parts[2]]; h=f"30f{rB:x}{val.to_bytes(4,'little').hex()}"
+            # 这里修改 %r 为 (?:e|r) 因为32bit下是e** + r8-14
+            elif instr=='rmmovl': rA=self.regs[parts[1]]; m=re.match(r'(-?\d*)\((%(?:e|r)\w+)\)',parts[2]); d=int(m.group(1)) if m.group(1) else 0; rB=self.regs[m.group(2)]; h=f"40{rA:x}{rB:x}{d.to_bytes(4,'little',signed=True).hex()}"
+            elif instr=='mrmovl': m=re.match(r'(-?\d*)\((%(?:e|r)\w+)\)',parts[1]); d=int(m.group(1)) if m.group(1) else 0; rB=self.regs[m.group(2)]; rA=self.regs[parts[2]]; h=f"50{rA:x}{rB:x}{d.to_bytes(4,'little',signed=True).hex()}"
+            elif instr in ['addl','subl','andl','xorl','mull','divl']: fns={'addl':0,'subl':1,'andl':2,'xorl':3,'mull':4,'divl':5}; rA=self.regs[parts[1]]; rB=self.regs[parts[2]]; h=f"6{fns[instr]:x}{rA:x}{rB:x}"
+            elif instr.startswith('j'): fns={'jmp':0,'jle':1,'jl':2,'je':3,'jne':4,'jge':5,'jg':6}; dst=self.labels.get(parts[1],0); h=f"7{fns.get(instr,0):x}{dst.to_bytes(4,'little').hex()}"
+            elif instr=='call': dst=self.labels.get(parts[1],0); h=f"80{dst.to_bytes(4,'little').hex()}"
+            elif instr=='pushl': rA=self.regs[parts[1]]; h=f"a0{rA:x}f"
+            elif instr=='popl': rA=self.regs[parts[1]]; h=f"b0{rA:x}f"
+            if not h:
+                raise ValueError(f"指令没有生成机器码: {parts}")
             yo += f"0x{addr:03x}: {h}\n"
         return yo
 
@@ -536,11 +543,12 @@ def main():
             asm = c.compile(s)
             if not os.path.exists('output'): os.makedirs('output')
             with open('output/output.asm','w') as f: f.write('\n'.join(asm))
-            #a = Assembler();
-            #yo = a.assemble(asm)
-            #with open('output/output.yo','w') as f: f.write(yo)
+            a = Assembler();
+            yo = a.assemble(asm)
+            with open('output/output.raw','w') as f: f.write(yo)
             #sim.run(yo)
-        except Exception as e: print(json.dumps({"error":str(e)})); return
+        except KeyboardInterrupt as e: print(e)
+        #except Exception as e: print(json.dumps({"error":str(e)})); return
         #else: sim.run(s)
         #o = sim.get_out()
         #json.dump(o, sys.stdout, indent=2)
