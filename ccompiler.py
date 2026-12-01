@@ -284,7 +284,7 @@ class SimpleCompiler:
             self.consume('OP', '=')
             self.parse_expr()
             if mode == 'global':
-                self.emit(f"rmmovl %eax, {var_info['addr']}(%r14)")
+                self.emit(f"rmmovl %eax, {var_info['addr']}(%r13)")
             else:
                 self.emit(f"rmmovl %eax, {var_info['offset']}(%ebp)")
 
@@ -370,42 +370,6 @@ class SimpleCompiler:
         self.pos = body_end
         self.emit(f"jmp {l_start}"); self.emit(f"{l_end}:")
 
-    def parse_printf(self):
-        self.consume('KEYWORD', 'printf'); self.consume('PUNCT', '(')
-        fmt_str = self.consume('STRING')[1][1:-1]
-        
-        ADDR_INT, ADDR_CHAR, ADDR_FLOAT = 0x3000, 0x3008, 0x3010
-        i = 0
-        while i < len(fmt_str):
-            char = fmt_str[i]
-            if char == '%' and i + 1 < len(fmt_str):
-                # 简单的格式符跳过逻辑：跳过 l, h, L 等修饰符
-                j = i + 1
-                while j < len(fmt_str) and fmt_str[j] in ['l', 'h', 'L']:
-                    j += 1
-                
-                if j < len(fmt_str):
-                    spec = fmt_str[j]
-                    if spec in ['d', 'c', 'f']:
-                        self.consume('PUNCT', ',')
-                        self.parse_expr() 
-                        target = ADDR_INT
-                        if spec == 'c': target = ADDR_CHAR
-                        elif spec == 'f': target = ADDR_FLOAT
-                        self.emit(f"rmmovq %rax, {target}(%r14)")
-                        i = j + 1
-                    else: i += 1 # Unknown specifier
-                else: i += 1
-            elif char == '\\' and i + 1 < len(fmt_str) and fmt_str[i+1] == 'n':
-                self.emit(f"irmovq $10, %rax")
-                self.emit(f"rmmovq %rax, {ADDR_CHAR}(%r14)")
-                i += 2
-            else:
-                self.emit(f"irmovq ${ord(char)}, %rax")
-                self.emit(f"rmmovq %rax, {ADDR_CHAR}(%r14)")
-                i += 1
-        self.consume('PUNCT', ')'); self.consume('PUNCT', ';')
-
     def parse_expr(self):
         type_lhs = self.parse_term()
         while self.peek()[1] in ['+', '-']:
@@ -476,7 +440,7 @@ class SimpleCompiler:
                     self.emit("addq %ecx, %eax")
                     self.emit("mrmovl 0(%eax), %eax")
                 else:
-                    self.emit(f"mrmovl {addr}(%r14), %eax")
+                    self.emit(f"mrmovl {addr}(%r13), %eax")
                 ret_type = var_info['type']
             else:
                 self.error(f"Undefined variable {name}")
