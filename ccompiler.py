@@ -532,7 +532,7 @@ def main():
             c = SimpleCompiler()
             asm = c.compile(s)
             if not os.path.exists('output'): os.makedirs('output')
-            with open('output/output.ys','w') as f: f.write('\n'.join(asm))
+            with open('output/output.asm','w') as f: f.write('\n'.join(asm))
             #a = Assembler();
             #yo = a.assemble(asm)
             #with open('output/output.yo','w') as f: f.write(yo)
