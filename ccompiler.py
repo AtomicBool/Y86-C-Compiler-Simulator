@@ -67,6 +67,9 @@ class SimpleCompiler:
     def parse_program(self):
         self.emit(f"irmovq $0x4000, %rsp")
         self.emit(f"irmovq $0x4000, %rbp")
+        self.emit(f"irmovq $0, %r13")  # 全局变量的地址变量
+        # 原本的活给了r13, r14是121那个y86机用来在终端打印的, 
+        # 也初始化下
         self.emit(f"irmovq $0, %r14")  
         self.emit("call main") 
         self.emit("halt")
