@@ -3,5 +3,6 @@
 *.raw
 !*_test.asm
 *.bin
+*.pyc
 
 manual.py

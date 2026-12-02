@@ -1,11 +1,23 @@
-int main() {
-    int a = 7;
-    int b = a * 3; //21
-    int c = b << 2; //21 << 2 = 84
-    int d = b >> 2; // 21 >> 2 = 5
-    int e = c % 3;
+int print_number(int number) {
+    int divisor = 1;
 
-    //
-    // 0001 0101
+    // 找到最高位对应的 10 的幂
+    while (number / divisor >= 10) {
+        divisor = divisor * 10;
+    }
+
+    // 从最高位开始输出每一位
+    while (divisor > 0) {
+        int digit = number / divisor;
+        number = number - digit * divisor;
+
+        tout(digit + 48);  // 转换为 ASCII 数字字符
+        divisor = divisor / 10;
+    }
+    return 0;
+}
+
+int main() {
+    print_number(2048);
     return 0;
 }

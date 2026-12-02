@@ -22,7 +22,7 @@ class SimpleCompiler:
         """create separate regex first, then give a type with ?P<Group Name> """
         token_spec = [
             ('COMMENT', r'//.*'),
-            ('KEYWORD', r'\b(int|void|if|else|return|while|for)\b'),
+            ('KEYWORD', r'\b(int|void|if|else|return|while|for|tout)\b'),
             ('ID',      r'[a-zA-Z_]\w*'), # must start with letter so we dont read it as a constant
             ('NUM',     r'\d+'),
             ('OP',      r'<<|>>|==|!=|<=|>=|[+\-*/\%=><]'),
@@ -198,6 +198,15 @@ class SimpleCompiler:
             self.emit(f"rrmovl %ebp, %esp")
             self.emit(f"popl %ebp")
             self.emit(f"ret")
+        # 在语法层支持单字符输出tout, 编译层不动，复用rrmovl, 因为parse_expr后结果存在%eax
+        elif tk[1] == 'tout': # 终端输出1字符
+            self.consume('KEYWORD', 'tout')
+            self.consume('PUNCT', '(')
+            self.parse_expr()
+            self.consume('PUNCT', ')')
+            self.consume('PUNCT', ';')
+            self.emit(f"rrmovl %eax %r14")
+            self.emit(f"irmovl $128 %r14") # 立马停止输出
         elif tk[0] == 'ID': 
             if self.peek(1)[1] == '(':
                 self.parse_expr(); self.consume('PUNCT', ';')
