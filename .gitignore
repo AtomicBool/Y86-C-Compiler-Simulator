@@ -4,5 +4,6 @@
 !*_test.asm
 *.bin
 *.pyc
+*.circ
 
 manual.py
