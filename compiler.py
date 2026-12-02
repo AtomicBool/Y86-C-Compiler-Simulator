@@ -512,7 +512,9 @@ class Assembler:
 
             instr = parts[0]; size = 1
             if instr in ['halt','nop','ret']: size=1
-            elif instr in ['rrmovl','opl','addl','subl','andl','xorl','mull','divl', 'reml', 'left', 'right'
+            elif instr in ['rrmovl','opl','addl','subl',
+                           'andl','xorl','mull','divl',
+                           'reml', 'left', 'right',
                            'pushl','popl']: size=2
             elif instr in ['irmovl','rmmovl','mrmovl']: size=6
             elif instr.startswith('j') or instr=='call': size=5
@@ -532,7 +534,9 @@ class Assembler:
             # 这里修改 %r 为 (?:e|r) 因为32bit下是e** + r8-14
             elif instr=='rmmovl': rA=self.regs[parts[1]]; m=re.match(r'(-?\d*)\((%(?:e|r)\w+)\)',parts[2]); d=int(m.group(1)) if m.group(1) else 0; rB=self.regs[m.group(2)]; h=f"40{rA:x}{rB:x}{d.to_bytes(4,'big',signed=True).hex()}"
             elif instr=='mrmovl': m=re.match(r'(-?\d*)\((%(?:e|r)\w+)\)',parts[1]); d=int(m.group(1)) if m.group(1) else 0; rB=self.regs[m.group(2)]; rA=self.regs[parts[2]]; h=f"50{rA:x}{rB:x}{d.to_bytes(4,'big',signed=True).hex()}"
-            elif instr in ['addl','subl','andl','xorl','mull','divl', 'reml', 'left', 'right']: fns={'addl':0,'subl':1,'andl':2,'xorl':3,'mull':4,'divl':5, 'reml':6, 'left':7, 'right': 8}; rA=self.regs[parts[1]]; rB=self.regs[parts[2]]; h=f"6{fns[instr]:x}{rA:x}{rB:x}"
+            elif instr in ['addl','subl','andl','xorl','mull','divl', 'reml', 'left', 'right']:
+                fns={'addl':0,'subl':1,'andl':2,'xorl':3,'mull':4,'divl':5, 'reml':6, 'left':7, 'right': 8}
+                rA=self.regs[parts[1]]; rB=self.regs[parts[2]]; h=f"6{fns[instr]:x}{rA:x}{rB:x}"
             elif instr.startswith('j'): fns={'jmp':0,'jle':1,'jl':2,'je':3,'jne':4,'jge':5,'jg':6}; dst=self.labels.get(parts[1],0); h=f"7{fns.get(instr,0):x}{dst.to_bytes(4,'big').hex()}"
             elif instr=='call': dst=self.labels.get(parts[1],0); h=f"80{dst.to_bytes(4,'big').hex()}"
             elif instr=='pushl': rA=self.regs[parts[1]]; h=f"a0{rA:x}f"
