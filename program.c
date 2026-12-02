@@ -10,7 +10,7 @@ int fib(int n) {
 }
 
 int main() {
-    int n = 5;
+    int n = 7;
     int result = fib(n);
 
     return 0;

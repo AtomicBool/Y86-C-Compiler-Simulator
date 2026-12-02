@@ -155,7 +155,7 @@ class SimpleCompiler:
                 else: break
         self.consume('PUNCT', ')')
 
-        # 局部EBP + 4B 旧的EBP + 4B return address,
+        # 4B 旧的EBP + 4B return address,
         # 栈读低地址当索引
         for i, p in enumerate(params):
             self.locals[p['name']] = {
@@ -470,7 +470,8 @@ class SimpleCompiler:
         self.emit(f"call {self.functions[name]}")
         
         if len(args) > 0:
-            self.emit(f"irmovl ${len(args) * 8}, %ecx")
+            # !!! 改为4
+            self.emit(f"irmovl ${len(args) * 4}, %ecx")
             self.emit(f"addl %ecx, %esp")
             
         return 'int' 
