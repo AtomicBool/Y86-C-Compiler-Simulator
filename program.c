@@ -1,17 +1,11 @@
-// 定义一个递归函数：计算斐波那契数列
-int fib(int n) {
-    if (n == 0) {
-        return 0;
-    }
-    if (n == 1) {
-        return 1;
-    }
-    return fib(n - 1) + fib(n - 2);
-}
-
 int main() {
-    int n = 7;
-    int result = fib(n);
+    int a = 7;
+    int b = a * 3; //21
+    int c = b << 2; //21 << 2 = 84
+    int d = b >> 2; // 21 >> 2 = 5
+    int e = c % 3;
 
+    //
+    // 0001 0101
     return 0;
 }

@@ -24,9 +24,9 @@ divl
 6 5 rA rB  
 reml (余数)  
 6 6 rA rB  
-shiftl (<<)  
+left (<<)  
 6 7 rA rB  
-shiftr (>>)  
+right (>>)  
 6 8 rA rB  
 
 ## mov
