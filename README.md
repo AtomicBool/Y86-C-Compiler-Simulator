@@ -7,6 +7,9 @@
 cpsc121使用的电脑输出到终端需要写r14寄存器 编码是ASIIC 然后最高bit为1的时候停止 倒数第二bit是reset  
 所以原项目中的r14被替换为了r13  
 
+电路下载:  
+https://github.com/AtomicBool/Y86-C-Compiler-Simulator/releases/download/v1.0/CPU_IO.circ
+
 ### 🛠️ 技术架构
 
 #### 1. 内存布局
